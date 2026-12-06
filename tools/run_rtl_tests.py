@@ -15,11 +15,13 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 RTL_ROOT = ROOT / "src" / "rtl"
 TB_ROOT = ROOT / "src" / "tb"
+# Verilator's --binary make step cannot handle a --Mdir containing spaces, so
+# fall back to the temp dir on Windows or when the repo path has a space.
 BUILD_ROOT = Path(
     os.environ.get(
         "RTL_BUILD_ROOT",
         str(Path(tempfile.gettempdir()) / "cornell_state_estimation_rtl")
-        if os.name == "nt"
+        if os.name == "nt" or " " in str(ROOT)
         else str(ROOT / ".rtl_build"),
     )
 )
@@ -70,6 +72,42 @@ def run_command(
     subprocess.run(command, cwd=cwd, env=environment, check=True)
 
 
+FAILURE_MARKERS = ("TEST FAILED", "ERROR:")
+
+
+def run_simulation(binary: Path, environment: dict[str, str], cwd: Path) -> None:
+    """Run a testbench binary and fail on a nonzero exit or a failure marker.
+
+    Some testbenches report failures with $display and then call $finish, which
+    exits 0, so the exit status alone is not enough.
+    """
+
+    print("+", subprocess.list2cmdline([str(binary)]), flush=True)
+    result = subprocess.run(
+        [str(binary)],
+        cwd=cwd,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    sys.stdout.write(result.stdout)
+    sys.stdout.flush()
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, [str(binary)])
+    failures = [
+        line
+        for line in result.stdout.splitlines()
+        if line.lstrip().startswith(FAILURE_MARKERS)
+    ]
+    if failures:
+        raise RuntimeError(
+            f"{binary.name} reported {len(failures)} failure line(s), first: "
+            f"{failures[0].strip()}"
+        )
+
+
 def tool_path(path: Path) -> str:
     """Use forward slashes so generated C++ locations are escaped correctly."""
 
@@ -97,6 +135,11 @@ def main() -> int:
     ] + sorted(RTL_ROOT.rglob("*.v"))
     if not rtl_sources:
         raise RuntimeError("no RTL sources were found")
+    # Behavioral simulation models are excluded from lint but must be compiled
+    # alongside testbenches that instantiate them.
+    model_sources = sorted(RTL_ROOT.rglob("*_model.sv")) + sorted(
+        TB_ROOT.rglob("*_model.sv")
+    )
     benches = discover(arguments.test) if not arguments.lint_only else []
     if arguments.list:
         for bench in benches:
@@ -142,9 +185,10 @@ def main() -> int:
         if arguments.trace:
             command.extend(["--trace", "-DTRACE"])
         command.extend(map(tool_path, rtl_sources))
+        command.extend(map(tool_path, model_sources))
         command.append(tool_path(bench))
         run_command(command, environment)
-        run_command([str(build_directory / output_name)], environment, build_directory)
+        run_simulation(build_directory / output_name, environment, build_directory)
         passed += 1
 
     print(f"PASS {passed} Verilator module tests")
