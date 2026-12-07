@@ -4,8 +4,8 @@
 module timebase_counter #(
     parameter int unsigned WIDTH = 64
 ) (
-    input  logic                 clk,
-    input  logic                 rst_n,
+    input  wire                 clk,
+    input  wire                 rst_n,
     output logic [WIDTH-1:0]     time_ticks
 );
 

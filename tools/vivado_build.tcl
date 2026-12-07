@@ -3,7 +3,12 @@
 
 set script_dir [file dirname [file normalize [info script]]]
 set repo_dir [file dirname $script_dir]
-set project_file [file join $repo_dir vivado State-Estimation State-Estimation.xpr]
+set sensor_bench [expr {$::argv eq {--sensor-bench}}]
+if {!$sensor_bench && [llength $::argv] != 0} {
+  error "Usage: vivado -mode batch -source tools/vivado_build.tcl -tclargs ?--sensor-bench?"
+}
+set project_name [expr {$sensor_bench ? "State-Estimation-Sensor-Bench" : "State-Estimation"}]
+set project_file [file join $repo_dir vivado $project_name $project_name.xpr]
 
 if {![file exists $project_file]} {
   error "Vivado project not found at $project_file. Run 'vivado -mode batch -source build.tcl' first."
@@ -50,16 +55,18 @@ update_compile_order -fileset sources_1
 # updating only synth_1 can otherwise leave an old out-of-context DCP linked.
 # Avoid update_module_reference: Vivado 2026.1 splits this project's spaced
 # path internally when upgrading the module reference.
-set led_run [get_runs -quiet state_est_bd_led_blinker_0_0_synth_1]
-if {[llength $led_run] == 0} {
-  create_ip_run $bd_file
-  set led_run [get_runs state_est_bd_led_blinker_0_0_synth_1]
-}
-reset_run $led_run
-launch_runs $led_run -jobs 8
-wait_on_run $led_run
-if {![string match "*Complete*" [get_property STATUS $led_run]]} {
-  error "LED module synthesis did not complete successfully."
+if {!$sensor_bench} {
+  set led_run [get_runs -quiet state_est_bd_led_blinker_0_0_synth_1]
+  if {[llength $led_run] == 0} {
+    create_ip_run $bd_file
+    set led_run [get_runs state_est_bd_led_blinker_0_0_synth_1]
+  }
+  reset_run $led_run
+  launch_runs $led_run -jobs 8
+  wait_on_run $led_run
+  if {![string match "*Complete*" [get_property STATUS $led_run]]} {
+    error "LED module synthesis did not complete successfully."
+  }
 }
 reset_run synth_1
 launch_runs impl_1 -to_step write_bitstream -jobs 8
@@ -73,14 +80,16 @@ if {![string match "*Complete*" $run_status]} {
 open_run impl_1
 
 # Confirm configuration-time startup for the reset-free bring-up circuit.
-set led_registers [get_cells -hier -filter {NAME =~ */led_blinker_0/inst/led_reg}]
-set counter_registers [get_cells -hier -filter {NAME =~ */led_blinker_0/inst/counter_reg* && IS_SEQUENTIAL == 1}]
-if {[llength $led_registers] != 1 || [llength $counter_registers] != 26} {
-  error "Expected one LED and 26 counter registers in the 100 MHz bring-up design."
-}
-foreach register [concat $led_registers $counter_registers] {
-  if {[get_property INIT $register] ne "1'b0"} {
-    error "Bring-up register $register does not initialize to zero."
+if {!$sensor_bench} {
+  set led_registers [get_cells -hier -filter {NAME =~ */led_blinker_0/inst/led_reg}]
+  set counter_registers [get_cells -hier -filter {NAME =~ */led_blinker_0/inst/counter_reg* && IS_SEQUENTIAL == 1}]
+  if {[llength $led_registers] != 1 || [llength $counter_registers] != 26} {
+    error "Expected one LED and 26 counter registers in the 100 MHz bring-up design."
+  }
+  foreach register [concat $led_registers $counter_registers] {
+    if {[get_property INIT $register] ne "1'b0"} {
+      error "Bring-up register $register does not initialize to zero."
+    }
   }
 }
 
@@ -121,7 +130,8 @@ file copy -force $generated_init $paired_init
 # the generated vivado tree so source control never contains a stale platform.
 set xsa_dir [file join $repo_dir vivado export]
 file mkdir $xsa_dir
-set xsa_file [file join $xsa_dir state_estimator_kr260.xsa]
+set xsa_name [expr {$sensor_bench ? "state_estimator_kr260_sensor_bench" : "state_estimator_kr260"}]
+set xsa_file [file join $xsa_dir "${xsa_name}.xsa"]
 write_hw_platform -fixed -include_bit -force -file $xsa_file
 if {![file isfile $xsa_file]} {
   error "Hardware platform export was not found: $xsa_file"
@@ -132,7 +142,13 @@ puts "BUILD:PART=$actual_part"
 puts "BUILD:BITSTREAM=[file normalize $bit_file]"
 puts "BUILD:PSU_INIT=[file normalize $paired_init]"
 puts "BUILD:XSA=[file normalize $xsa_file]"
-puts "BUILD:REGISTER_INIT=PASS"
+if {$sensor_bench} {
+  set probes_file [file join $report_dir state_est_bd_wrapper.ltx]
+  write_debug_probes -force $probes_file
+  puts "BUILD:DEBUG_PROBES=[file normalize $probes_file]"
+} else {
+  puts "BUILD:REGISTER_INIT=PASS"
+}
 puts "BUILD:TIMING=PASS"
 puts "BUILD:DRC=PASS"
 close_project

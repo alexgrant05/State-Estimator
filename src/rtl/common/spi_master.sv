@@ -6,13 +6,13 @@ module spi_master #(
      parameter CPOL = 0,
      parameter CPHA = 0
 ) (
-input sys_clk,
-input rst,
+input wire sys_clk,
+input wire rst,
 
 //inputs from fabric
-input start,
-input [7:0] tx_data,
-input hold_cs,
+input wire start,
+input wire [7:0] tx_data,
+input wire hold_cs,
 
 //outputs to fabric
 output logic busy,
@@ -23,7 +23,7 @@ output logic rx_valid,
 output logic cs_n,
 output logic sclk,
 output logic mosi,
-input logic miso
+input wire miso
 );
 
 parameter HALF_CLOCK_PERIOD = CLOCK_DIVIDE / 2;

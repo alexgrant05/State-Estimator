@@ -184,3 +184,7 @@ Observe roughly 0.5 seconds on and 0.5 seconds off for at least one minute.
 Repeat from a cold power cycle and rerun the same initialization sequence.
 An ordinary multimeter may average the blinking voltage; use the static test
 for voltage checks. Record those bench results before marking bring-up verified.
+
+## KR260 four-sensor bench
+
+See the [wiring and verification guide](../docs/kr260-four-sensor-bench.md).

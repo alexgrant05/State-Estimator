@@ -15,11 +15,11 @@
 // Outputs: payload_byte/payload_byte_valid/payload_byte_last,
 //          msg_class, msg_id, msg_length, frame_sof, frame_done, checksum_fail
 module ubx_frame_sync (
-    input  logic         clk,
-    input  logic         rst_n,
+    input  wire         clk,
+    input  wire         rst_n,
 
-    input  logic [7:0]   byte_in,
-    input  logic         byte_in_valid,
+    input  wire [7:0]   byte_in,
+    input  wire         byte_in_valid,
 
     output logic [7:0]   payload_byte,
     output logic         payload_byte_valid,

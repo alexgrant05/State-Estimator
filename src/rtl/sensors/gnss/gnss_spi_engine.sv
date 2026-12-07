@@ -21,23 +21,23 @@
 module gnss_spi_engine #(
     parameter int CLOCK_DIVIDE = 100
 ) (
-    input  logic       clk,
-    input  logic       rst_n,
+    input  wire       clk,
+    input  wire       rst_n,
 
     // physical SPI pins (ZED-F9P is SPI peripheral; FPGA is SPI master)
     output logic       sclk,
     output logic       mosi,
-    input  logic       miso,
+    input  wire       miso,
     output logic       cs_n,
 
     // config-write command stream, one byte at a time (from gnss_config_sequencer)
-    input  logic [7:0] cfg_cmd_data,
-    input  logic       cfg_cmd_valid,
+    input  wire [7:0] cfg_cmd_data,
+    input  wire       cfg_cmd_valid,
     output logic       cfg_cmd_ready,
-    input  logic       cfg_cmd_last,     // marks final byte of a config message
+    input  wire       cfg_cmd_last,     // marks final byte of a config message
 
     // continuous read-poll enable (driven by gnss_scc; typically tied high)
-    input  logic       poll_enable,
+    input  wire       poll_enable,
 
     // received byte stream (to ubx_frame_sync; includes 0xFF idle filler,
     // filtered downstream by the sync-byte matcher)

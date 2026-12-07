@@ -46,6 +46,7 @@ if { [info exists ::origin_dir_loc] } {
 
 # Set the project name
 set _xil_proj_name_ "State-Estimation"
+set kr260_sensor_bench 0
 
 # Use project name variable, if specified in the tcl shell
 if { [info exists ::user_project_name] } {
@@ -89,6 +90,7 @@ if { $::argc > 0 } {
     switch -regexp -- $option {
       "--origin_dir"   { incr i; set origin_dir [lindex $::argv $i] }
       "--project_name" { incr i; set _xil_proj_name_ [lindex $::argv $i] }
+      "--sensor-bench" { set kr260_sensor_bench 1 }
       "--help"         { print_help }
       default {
         if { [regexp {^-} $option] } {
@@ -98,6 +100,9 @@ if { $::argc > 0 } {
       }
     }
   }
+}
+if {$kr260_sensor_bench && $_xil_proj_name_ eq "State-Estimation"} {
+  set _xil_proj_name_ "State-Estimation-Sensor-Bench"
 }
 
 # Set the directory path for the original project from where this script was exported
@@ -204,6 +209,8 @@ if {[string equal [get_filesets -quiet sources_1] ""]} {
 
 # Add repository-managed RTL sources.
 set rtl_source_files [glob -nocomplain -types f "$origin_dir/src/rtl/*/*.sv"]
+# Keep only the maintained Arty wrapper, not its second definition.
+set rtl_source_files [lsearch -all -inline -not -glob $rtl_source_files "*/BMP581/bmp581_arty_top.sv"]
 if {[llength $rtl_source_files] > 0} {
   add_files -fileset sources_1 -norecurse $rtl_source_files
 }
@@ -252,7 +259,11 @@ if {[string equal [get_filesets -quiet constrs_1] ""]} {
 set obj [get_filesets constrs_1]
 
 # Add repository-managed board and timing constraints.
-set constraint_files [glob -nocomplain -types f "$origin_dir/src/constraints/*.xdc"]
+if {$kr260_sensor_bench} {
+  set constraint_files [list "$origin_dir/src/constraints/kr260_sensor_bench.xdc"]
+} else {
+  set constraint_files [list "$origin_dir/src/constraints/kr260_bringup.xdc"]
+}
 if {[llength $constraint_files] > 0} {
   add_files -fileset constrs_1 -norecurse $constraint_files
 }
@@ -427,10 +438,10 @@ proc cr_bd_state_est_bd { parentCell } {
   # Create interface ports
 
   # Create ports
-  set led_0 [ create_bd_port -dir O led_0 ]
-
-  # Create instance: led_blinker_0
-  set led_blinker_0 [ create_bd_cell -type module -reference led_blinker led_blinker_0 ]
+  if {!$::kr260_sensor_bench} {
+    create_bd_port -dir O led_0
+    create_bd_cell -type module -reference led_blinker led_blinker_0
+  }
 
   # ABI v1 AXI-Lite control and status register bank.
   set state_estimator_registers_0 [ create_bd_cell -type module -reference state_estimator_registers state_estimator_registers_0 ]
@@ -912,7 +923,6 @@ Port;FD4A0000;FD4AFFFF;1|FPD;DPDMA;FD4C0000;FD4CFFFF;1|FPD;DDR_XMPU5_CFG;FD05000
     CONFIG.PSU__USB__RESET__MODE {Separate MIO Pin} \
     CONFIG.PSU__USB__RESET__POLARITY {Active Low} \
     CONFIG.PSU__USE__IRQ0 {1} \
-    CONFIG.PSU__NUM_F2P_INTR_INPUTS {8} \
     CONFIG.PSU__USE__M_AXI_GP0 {1} \
     CONFIG.PSU__USE__M_AXI_GP1 {0} \
     CONFIG.PSU__USE__M_AXI_GP2 {0} \
@@ -920,9 +930,11 @@ Port;FD4A0000;FD4AFFFF;1|FPD;DPDMA;FD4C0000;FD4CFFFF;1|FPD;DDR_XMPU5_CFG;FD05000
 
 
   # Create port connections
-  connect_bd_net [get_bd_ports led_0] [get_bd_pins led_blinker_0/led]
-  connect_bd_net [get_bd_pins led_blinker_0/clk] [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]
-  connect_bd_net [get_bd_pins bringup_reset_n/dout] [get_bd_pins led_blinker_0/rst_n]
+  if {!$::kr260_sensor_bench} {
+    connect_bd_net [get_bd_ports led_0] [get_bd_pins led_blinker_0/led]
+    connect_bd_net [get_bd_pins led_blinker_0/clk] [get_bd_pins zynq_ultra_ps_e_0/pl_clk0]
+    connect_bd_net [get_bd_pins bringup_reset_n/dout] [get_bd_pins led_blinker_0/rst_n]
+  }
   connect_bd_intf_net [get_bd_intf_pins zynq_ultra_ps_e_0/M_AXI_HPM0_FPD] [get_bd_intf_pins axi_control_smc/S00_AXI]
   connect_bd_intf_net [get_bd_intf_pins axi_control_smc/M00_AXI] [get_bd_intf_pins state_estimator_registers_0/S_AXI]
   connect_bd_net [get_bd_pins zynq_ultra_ps_e_0/pl_clk0] [get_bd_pins axi_control_smc/aclk] [get_bd_pins state_estimator_registers_0/aclk]
@@ -935,7 +947,11 @@ Port;FD4A0000;FD4AFFFF;1|FPD;DPDMA;FD4C0000;FD4CFFFF;1|FPD;DDR_XMPU5_CFG;FD05000
   connect_bd_net [get_bd_pins abi_zero1/dout] [get_bd_pins pl_reset_sync/mb_debug_sys_rst]
   connect_bd_net [get_bd_pins bringup_reset_n/dout] [get_bd_pins pl_reset_sync/dcm_locked]
   connect_bd_net [get_bd_pins pl_reset_sync/peripheral_aresetn] [get_bd_pins axi_control_smc/aresetn] [get_bd_pins state_estimator_registers_0/aresetn]
-  connect_bd_net [get_bd_pins abi_zero1/dout] [get_bd_pins state_estimator_registers_0/pps_pulse]
+  if {$::kr260_sensor_bench} {
+    source [file join $::origin_dir tools kr260_sensor_bench_bd.tcl]
+  } else {
+    connect_bd_net [get_bd_pins abi_zero1/dout] [get_bd_pins state_estimator_registers_0/pps_pulse]
+  }
   connect_bd_net [get_bd_pins abi_zero5/dout] [get_bd_pins state_estimator_registers_0/irq_set]
   foreach pin_name {error_set packet_count r5_drop_count linux_drop_count dma_block_count backpressure_count host_overrun_count event_overflow_count packet_overflow_count last_fatal} {
     connect_bd_net [get_bd_pins abi_zero32/dout] [get_bd_pins state_estimator_registers_0/$pin_name]

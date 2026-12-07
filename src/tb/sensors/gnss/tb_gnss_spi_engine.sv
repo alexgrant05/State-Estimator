@@ -61,8 +61,9 @@ module tb_gnss_spi_engine;
             @(cs_n or sclk);
             if (cs_n != previous_cs) begin
                 previous_cs = cs_n;
-                if (cs_n) cs_rise_count++;
-                else load_next_byte();
+                if (cs_n) begin
+                    if (rst_n && poll_enable) cs_rise_count++;
+                end else load_next_byte();
             end
             if (sclk != previous_sclk) begin
                 previous_sclk = sclk;
